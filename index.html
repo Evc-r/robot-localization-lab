@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Robot Localization Lab</title><link rel="stylesheet" href="style.css">
+<header><strong>Localization Lab</strong><nav><button data-go="math">Filter math</button><button data-go="bench">Compare methods</button><button id="csv">Export CSV</button></nav></header>
+<main><div class="top"><h1>Robot localization</h1><select id="experiment" aria-label="Experiment"></select><div><button id="reset">Reset</button> <button id="step">Step event</button> <button class="primary" id="play">Pause</button></div></div>
+<div class="layout"><div>
+<section class="viewport"><div id="legend" class="row"></div><canvas id="map"></canvas>
+<div class="row"><label><input type="checkbox" id="ellipse" checked>95% ellipse</label><label><input type="checkbox" id="rays">Beacon observations</label><label><input type="checkbox" id="blocks">Obstacles</label><button id="mark">Add beacon</button><button id="clear">Clear path</button></div></section>
+<div class="help">Click to set waypoints · Drag diamonds to move beacons · WASD or arrows to drive</div>
+<div class="stats" id="stats"></div>
+<section><h2>Position error <small>Last 20 s · metres</small></h2><canvas id="errors"></canvas></section>
+</div>
+<aside><h2>Estimator</h2><select id="filter" aria-label="Filter"><option>KF</option><option selected>EKF</option><option>UKF</option></select>
+<div class="row"><label>Seed <input type="number" id="seed" value="42"></label><button id="reseed">Restart</button></div>
+<h2>Drive</h2><select id="path" aria-label="Trajectory"><option>Figure eight</option><option>Circle</option><option>Random</option><option>Waypoints</option><option>Manual</option></select>
+<div id="drive"></div><h2>Sensors <small>Hz · outage</small></h2><div id="sensors"></div>
+<details><summary>Sensor noise and drift</summary><div id="noise"></div></details>
+<details open><summary>Filter assumptions</summary><div id="assume"></div><label><input id="gate" type="checkbox">Reject GPS above NIS limit</label></details>
+<p id="live"></p></aside></div>
+<section id="math"><div class="row"><h2>Filter math</h2><button id="next">Step event</button><span id="phase"></span></div>
+<p id="model"></p><canvas id="spread"></canvas><p>Position uncertainty in metres. The upper edge of each vertical pair shows prediction and the lower edge shows the posterior when measurements reduce uncertainty. Hover to inspect.</p>
+<div id="matrices"></div></section>
+<section id="bench"><div class="row"><h2>Compare methods</h2><button id="batch" class="primary">Benchmark 30 s</button><button id="liveMode">Live results</button><button id="report">Metrics CSV</button></div>
+<p id="caption"></p><div id="results"></div><canvas id="chart"></canvas>
+<p>Click a row to isolate its error curve. GPS holds its last reading. Recovery measures time to the first error below 0.5 m after GPS restoration. NEES measures state error relative to P. NIS measures surprise relative to S before rejection. Compare with the state and measurement dimensions, respectively.</p></section>
+</main><script src="math.js"></script><script src="filters.js"></script><script src="sensors.js"></script><script src="simulation.js"></script><script src="view.js"></script><script src="app.js"></script></html>
