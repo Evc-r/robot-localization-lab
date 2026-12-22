@@ -1,0 +1,98 @@
+{
+  "o": {
+    "seed": 42,
+    "dt": 0.05,
+    "base": 0.48,
+    "speed": 1.3,
+    "turn": 1.7,
+    "path": "Figure eight",
+    "q": 1,
+    "r": 1,
+    "p": 1,
+    "initial": 0.35,
+    "Wheels": true,
+    "IMU": true,
+    "GPS": true,
+    "Beacon": true,
+    "WheelsHz": 20,
+    "IMUHz": 20,
+    "GPSHz": 2,
+    "BeaconHz": 2,
+    "enc": 0.035,
+    "drift": 0.012,
+    "slip": 0.02,
+    "bias": 0.015,
+    "walk": 0.0004,
+    "gyro": 0.025,
+    "acc": 0.08,
+    "gps": 0.55,
+    "outlier": 0,
+    "range": 7,
+    "distance": 0.14,
+    "bearing": 0.04,
+    "fov": 360,
+    "dropout": 0,
+    "gate": true,
+    "threshold": 9.21,
+    "loss": false,
+    "blocks": false
+  },
+  "names": [
+    "GPS",
+    "Odometry",
+    "KF",
+    "EKF",
+    "UKF"
+  ],
+  "cases": {
+    "Complementary sensors": {},
+    "High GPS noise": {
+      "gps": 2,
+      "Beacon": false
+    },
+    "GPS blackout": {
+      "loss": true,
+      "Beacon": false
+    },
+    "Encoder drift": {
+      "drift": 0.09
+    },
+    "Gyro bias": {
+      "bias": 0.15,
+      "walk": 0.004,
+      "Wheels": false,
+      "Beacon": false
+    },
+    "Underestimated Q": {
+      "q": 0.01
+    },
+    "Underestimated R": {
+      "r": 0.02
+    },
+    "Poor starting pose": {
+      "initial": 4,
+      "p": 8
+    },
+    "Sharp turns": {
+      "path": "Random",
+      "speed": 2.3,
+      "turn": 3
+    },
+    "GPS outliers": {
+      "outlier": 0.25,
+      "gate": true
+    }
+  },
+  "obstacles": [
+    [
+      -3,
+      1,
+      0.65
+    ],
+    [
+      3,
+      -1,
+      0.7
+    ]
+  ]
+}

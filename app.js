@@ -1,5 +1,21 @@
 'use strict';
 const $=id=>document.getElementById(id),fmt=(v,n=3)=>Number.isFinite(v)?v.toFixed(n):'—';
+const Lab={...config,defaults:()=>structuredClone(config.o)},Sensors={types:['Wheels','IMU','GPS','Beacon']};
+const keys=new Set();
+let generation=0,busy=false,editing=0;
+async function send(action='tick',steps=0,extra={}){
+ const id=generation,version=editing;
+ const data=await request({action,steps,o,keys:[...keys],...extra});
+ if(generation!==id)return;
+ const history=action==='reset'?[]:s.history;
+ history.push(...data.history);
+ if((version!==editing||drag>=0)&&s){data.path=s.path;data.marks=s.marks}
+ s={...data,history,o};dirty=true;
+}
+function edit(extra={}){
+ editing++;
+ return send('edit',0,{marks:s.marks,path:o.path==='Waypoints'?s.path:undefined,...extra});
+}
 let o=Lab.defaults(),s,running=true,selected=3,dirty=true,comparison=null,solo=-1;
 const fields=[],visible=[true,true,false,true,false];
 function input(parent,key,name,min,max,step){
@@ -24,8 +40,8 @@ Sensors.types.forEach((type,i)=>{
  $('sensors').append(row);
  const [enabled,hz]=row.querySelectorAll('input'),button=row.lastChild;
  enabled.onchange=()=>{o[type]=enabled.checked;dirty=true};
- hz.onchange=()=>{o[type+'Hz']=Math.max(.2,Math.min(100,+hz.value));s.sensor.next[i]=s.t;sync()};
- button.onclick=()=>{s.outage(i,5);dirty=true};
+ hz.onchange=()=>{o[type+'Hz']=Math.max(.2,Math.min(100,+hz.value));edit();sync()};
+ button.onclick=()=>{send("edit",0,{outages:[i]});dirty=true};
  fields.push(()=>{enabled.checked=o[type];hz.value=o[type+'Hz']});
 });
 const options=Object.keys(Lab.cases);
@@ -34,16 +50,15 @@ function sync(){
  fields.forEach(fn=>fn());for(const key of ['gate','blocks'])$(key).checked=o[key];
  $('seed').value=o.seed;$('path').value=o.path;
 }
-function restart(keep=false){
- const prev=s;s=new Lab.Simulation(o);
- if(keep&&prev){s.marks=prev.marks;if(o.path==='Waypoints')s.path=prev.path}
- comparison=null;solo=-1;dirty=true;sync();
+async function restart(keep=false){
+ generation++;bank=0;keys.clear();comparison=null;solo=-1;sync();
+ await send('reset',0,keep&&s?{marks:s.marks,path:o.path==='Waypoints'?s.path:undefined}:{});
 }
 $('experiment').onchange=()=>{o={...Lab.defaults(),seed:o.seed,...Lab.cases[$('experiment').value]};restart()};
 $('reset').onclick=$('reseed').onclick=()=>{o.seed=+$('seed').value>>>0;restart(true)};
 $('play').onclick=()=>{running=!running;dirty=true};
-$('next').onclick=$('step').onclick=()=>{running=false;s.advance();dirty=true};
-$('path').onchange=()=>{o.path=$('path').value;s.setPath();dirty=true};
+$('next').onclick=$('step').onclick=()=>{running=false;send('advance');dirty=true};
+$('path').onchange=()=>{o.path=$('path').value;s.path=[];edit({clear:true});dirty=true};
 for(const id of ['blocks','gate','ellipse','rays'])$(id).onchange=()=>{o[id]=$(id).checked;dirty=true};
 const checkboxes=[];
 [...Lab.names,'Truth'].forEach((name,i)=>{
@@ -60,26 +75,26 @@ $('filter').onchange=()=>{
 const map=$('map'),pos=e=>Plot.world([e.offsetX,e.offsetY]);
 let drag=-1,adding=false;
 $('mark').onclick=()=>{adding=!adding;$('mark').textContent=adding?'Click grid…':'Add beacon'};
-$('clear').onclick=()=>{s.path=[];o.path='Waypoints';s.index=0;sync();dirty=true};
+$('clear').onclick=()=>{s.path=[];o.path='Waypoints';s.index=0;edit({clear:true});sync();dirty=true};
 map.onpointerdown=e=>{
- const p=pos(e);map.setPointerCapture(e.pointerId);
+ if(!s)return;const p=pos(e);map.setPointerCapture(e.pointerId);
  drag=s.marks.findIndex(m=>Math.hypot(m[0]-p[0],m[1]-p[1])<.32);
  if(adding){s.marks.push(p);$('mark').click();drag=-1}
  else if(drag<0){
   if(o.path!=='Waypoints')$('clear').click();
   s.path.push(p);
  }
- dirty=true;
+ edit();dirty=true;
 };
-map.onpointermove=e=>{if(drag>=0){s.marks[drag]=pos(e);dirty=true}};
-map.onlostpointercapture=()=>drag=-1;
+map.onpointermove=e=>{if(drag>=0){s.marks[drag]=pos(e);editing++;dirty=true}};
+map.onlostpointercapture=()=>{if(drag>=0)edit();drag=-1};
 const key=e=>({ArrowUp:'w',ArrowDown:'s',ArrowLeft:'a',ArrowRight:'d'})[e.key]||e.key.toLowerCase();
 window.onkeydown=e=>{
  if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT/.test(e.target.tagName)||!['w','a','s','d'].includes(key(e)))return;
- e.preventDefault();if(o.path!=='Manual'){o.path='Manual';s.setPath();sync()}
- s.keys.add(key(e));dirty=true;
+ e.preventDefault();if(o.path!=='Manual'){o.path='Manual';s.path=[];edit({clear:true});sync()}
+ keys.add(key(e));dirty=true;
 };
-window.onkeyup=e=>s.keys.delete(key(e));window.onblur=()=>s.keys.clear();
+window.onkeyup=e=>keys.delete(key(e));window.onblur=()=>keys.clear();
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>$(b.dataset.go).scrollIntoView({behavior:'smooth'}));
 const matrix=A=>A.map(r=>r.map(x=>(x!==0&&Math.abs(x)<.0005?x.toExponential(1):fmt(x)).padStart(8)).join(' ')).join('\n');
 function math(f){
@@ -87,7 +102,7 @@ function math(f){
  $('model').textContent=f.linear?'[x, y, vx, vy] · Constant world velocity. GPS only. Zero acceleration input. Turns appear as process error.':
  '[x, y, θ, v, ω, gyro bias] · Midpoint motion with measured forward acceleration. '+(f.uk?'UKF propagates 13 weighted sigma points. F and H are reference derivatives.':'EKF uses local derivatives F and H to approximate curved motion and sensing.');
  const card=(name,A,note)=>A?'<article><b>'+name+'</b><pre>'+matrix(A)+'</pre><p>'+note+'</p></article>':'';
- const E=Mat.ellipse(f.P),m=f.update||f.lastUpdate;
+ const E=f.ellipse,m=f.update||f.lastUpdate;
  let html=card('State x',[f.x],'The estimate combines predicted motion and sensor corrections.')+
  card('Predicted state',f.pred&&[f.pred],'Linear prediction uses Fx + Bu. The nonlinear models rotate forward travel into world axes.')+
  card('F · motion derivative',f.F,'Column j describes how changing state j changes the next state.')+
@@ -111,14 +126,14 @@ function math(f){
  }).join('')).join('')+'</div><p>'+description+'</p></article>';
  const max=Math.max(...f.P.flat().map(Math.abs));
  $('matrices').innerHTML=html+heat('Covariance P',(v)=>v/max,'Colour intensity is relative to the largest entry. Hover for precision.')+'<article><b>Normalized covariance · correlation</b><div class="heat" style="grid-template-columns:repeat('+n+',1fr)">'+f.P.map((r,i)=>r.map((v,j)=>{
- const a=v/Math.sqrt(f.P[i][i]*f.P[j][j]);
+ const a=f.correlation[i][j];
  return '<span style="background:rgba('+(a<0?'226,114,54':'42,133,224')+','+Math.abs(a)*.55+')">'+fmt(a,2)+'</span>';
  }).join('')).join('')+'</div><p>Blue means positive and orange means negative correlation. A large magnitude indicates stronger coupling.</p></article>';
 }
 
 const headers=['Method','RMSE m','Heading °','Peak m','σ pos m','CPU ms','Recovery s','NEES','NIS'];
 const hover={};
-function graph(id){
+function graph(id){if(!s)return;
  const rows=id==='chart'?(comparison||s).history:s.history.slice(-Math.ceil(20/o.dt));
  Plot.graph($(id),rows,id==='spread'?[selected]:id==='chart'?(solo<0?[0,1,2,3,4]:[solo]):visible.flatMap((v,i)=>v?[i]:[]),hover[id],id==='spread');
 }
@@ -126,34 +141,33 @@ for(const id of ['spread','errors','chart']){
  $(id).onpointermove=e=>{hover[id]=e.offsetX;graph(id)};
  $(id).onpointerleave=()=>{delete hover[id];graph(id)};
 }
-function results(){
+function results(){if(!s)return;
  const run=comparison||s;
  $('caption').textContent=(comparison?'Frozen benchmark':'Live')+' · seed '+run.o.seed+' · '+fmt(run.t,2)+' s · shared observations · GPS rejections KF / EKF / UKF: '+run.filters.map(f=>f.rejected).join(' / ');
- $('results').innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+run.metrics().map((r,i)=>'<tr data-id="'+i+'"><td style="color:'+Plot.colors[i]+'">'+Lab.names[i]+'</td>'+r.map(x=>'<td>'+fmt(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+ $('results').innerHTML='<table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+run.metrics.map((r,i)=>'<tr data-id="'+i+'"><td style="color:'+Plot.colors[i]+'">'+Lab.names[i]+'</td>'+r.map(x=>'<td>'+fmt(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
  graph('chart');
 }
 $('results').onclick=e=>{const r=e.target.closest('tr[data-id]');if(r){solo=solo===+r.dataset.id?-1:+r.dataset.id;graph('chart')}};
 $('liveMode').onclick=()=>{comparison=null;results()};
 $('batch').onclick=async()=>{
- const run=new Lab.Simulation({...o});run.marks=s.marks.map(p=>p.slice());run.path=s.path.map(p=>p.slice());
- run.keys=new Set(s.keys);$('batch').disabled=true;
- for(let i=0;i<Math.round(30/run.o.dt);i++){
-  run.tick();
-  if(i%30===0){$('batch').textContent=fmt(run.t,1)+' s';await new Promise(requestAnimationFrame)}
- }
- comparison=run;$('batch').disabled=false;$('batch').textContent='Benchmark 30 s';results();
+ const id=generation;
+ $('batch').disabled=true;$('batch').textContent='Running…';
+ try{
+  const run=await benchmark({action:'benchmark',o,marks:s.marks,path:s.path,keys:[...keys]});
+  if(id===generation){comparison=run;results()}
+ }finally{$('batch').disabled=false;$('batch').textContent='Benchmark 30 s'}
 };
 function download(name,rows){
  const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([rows.map(row=>row.join(',')).join('\n')],{type:'text/csv'}));
  link.download=name+'.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000);
 }
-$('report').onclick=()=>download('metrics',[headers,...(comparison||s).metrics().map((r,i)=>[Lab.names[i],...r.map(v=>Number.isFinite(v)?v:'')])]);
+$('report').onclick=()=>download('metrics',[headers,...(comparison||s).metrics.map((r,i)=>[Lab.names[i],...r.map(v=>Number.isFinite(v)?v:'')])]);
 $('csv').onclick=()=>download('trajectory',[['time','truth_x','truth_y','heading',...Lab.names.flatMap(n=>[n+'_x',n+'_y',n+'_error'])],...(comparison||s).history.map(r=>[r.t,...r.truth.slice(0,3),...r.points.flatMap((p,i)=>[p?.[0],p?.[1],r.errors[i]])])]);
 function render(){
  const f=s.filters[selected-2];
  Plot.map(map,s,{visible,truth:checkboxes[5].checked,index:selected,ellipse:$('ellipse').checked,rays:$('rays').checked});
  $('play').textContent=running?'Pause':'Resume';
- $('stats').innerHTML=[['Time',fmt(s.t,2)+' s'],['Position error',fmt(Math.hypot(f.x[0]-s.truth[0],f.x[1]-s.truth[1]))+' m'],['Speed',fmt(f.linear?Math.hypot(...f.x.slice(2)):f.x[3],2)+' m/s'],['Heading',f.linear?'—':fmt(f.x[2]*180/Math.PI,1)+'°'],['σ position',fmt(Math.sqrt(f.P[0][0]+f.P[1][1]))+' m']].map(([a,b])=>'<span>'+a+'<b>'+b+'</b></span>').join('');
+ $('stats').innerHTML=[['Time',fmt(s.t,2)+' s'],['Position error',fmt(f.error)+' m'],['Speed',fmt(f.speed,2)+' m/s'],['Heading',f.linear?'—':fmt(f.x[2]*180/Math.PI,1)+'°'],['σ position',fmt(f.spread)+' m']].map(([a,b])=>'<span>'+a+'<b>'+b+'</b></span>').join('');
  $('live').textContent=Sensors.types.map((type,i)=>{
  const left=s.sensor.until[i]-s.t;
  $('sensors').children[i].lastChild.textContent=left>0?fmt(left,1)+' s':'Off 5 s';
@@ -166,10 +180,13 @@ let last=0,bank=0;
 function loop(now){
  if(running){
  bank+=Math.min(.15,(now-last)/1000);
- while(bank>=o.dt){s.tick();bank-=o.dt;dirty=true}
+ if(!busy&&bank>=o.dt){
+  const count=Math.min(20,Math.floor(bank/o.dt));bank-=count*o.dt;busy=true;
+  send('tick',count).finally(()=>busy=false);
+ }
  }
  last=now;if(dirty){render();dirty=false}requestAnimationFrame(loop);
 }
 window.onresize=()=>{dirty=true;results()};
-restart();requestAnimationFrame(loop);
+restart().then(()=>requestAnimationFrame(loop));
 

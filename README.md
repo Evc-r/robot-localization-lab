@@ -1,10 +1,46 @@
 # Robot Localization Lab
 
-A browser laboratory for differential-drive localization, sensor fusion and uncertainty. Compare a held GPS fix, encoder odometry, a linear Kalman filter, an EKF and a UKF on the same seeded observations. All numerical routines are implemented in JavaScript without dependencies.
+A browser laboratory for differential-drive localization, sensor fusion and uncertainty. Compare a held GPS fix, encoder odometry, a linear Kalman filter, an EKF and a UKF on the same seeded observations.
 
-## Run
+## Run locally
 
-Download and extract the repository. Open **index.html** in a current desktop browser. No server or build is needed. With Node 20 or later run **node test.js** and **node benchmark.js** for the numerical checks and ten reference trials.
+Use Python 3.11 or newer. From this repository, create an isolated environment.
+
+~~~sh
+python -m venv .venv
+~~~
+
+Activate it with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Then run
+
+~~~sh
+python -m pip install -r requirements.txt
+python -m uvicorn server:app --host 127.0.0.1 --port 8763 --ws-max-size 67108864
+~~~
+
+Open [the simulator](http://127.0.0.1:8763/) in a modern browser. FastAPI serves the interface and the WebSocket endpoint together. Leave the server running. Opening the HTML file directly will bypass the backend. Stop with Ctrl+C. This is a local development application without user authentication. Keep it bound to loopback.
+
+## Architecture
+
+Each connection owns a robot, independent seeded sensors, three filters and a queue of measurement events. Python returns only new trajectory records alongside the current diagnostics. The browser retains history for plotting and CSV export. NumPy handles dense matrix arithmetic. SciPy solves factored positive-definite systems. Each filter implements its own prediction and correction.
+
+`server.py` serves a fixed list of assets and dispatches ordered JSON commands at `/ws`. The existing HTML, CSS and Canvas frontend uses `client.js` for transport, `app.js` for controls and `view.js` for drawing. Benchmark jobs use a separate connection. Reloading starts a fresh session. Default parameters live in `settings.json`.
+
+## Validation
+
+~~~sh
+python -m pytest -q
+python benchmark.py
+~~~
+
+`reference.json` contains numerical outputs recorded from the previous JavaScript implementation. Compare the five state outputs after 200 ticks for every preset. `metrics.json` captures the original 30-second scores excluding machine-dependent runtime. Tests also check covariance symmetry and positive definiteness on each tick. The integration test loads the frontend and exchanges messages through FastAPI’s in-process WebSocket client.
+
+| Timed workload | Original Node 24 | Python 3.14 |
+|---|---:|---:|
+| Ten scenarios × 600 ticks with all three filters | 2,197 ms | 4,620 ms |
+
+Single local runs on Windows, excluding process startup, network and drawing. Python used NumPy 2.5.5 and SciPy 1.18.1. Timings vary with system load and include reporting overhead. They measure total batch runtime, not browser frame rate.
+
+## Using the simulator
 
 - Select a scenario and set the seed. Restart repeats the run. Initial covariance and initial position changes restart estimation. Other noise and tuning changes affect subsequent events.
 - Drive with WASD or arrow keys. Click the grid for a sequence of waypoints. Drag diamonds to move known landmarks or use Add beacon. Obstacles and boundaries block forward motion while retaining rotation.
@@ -51,9 +87,9 @@ $$h(x)=[\sqrt{d_x^2+d_y^2},\;\mathrm{atan2}(d_y,d_x)-\theta]^T.$$
 
 The EKF replaces each mapping locally with its derivative. For example, differentiating the position increment with respect to heading gives $s[-\sin\phi,\cos\phi]^T$. The range row starts with $[-d_x/r,-d_y/r]$. The bearing row starts with $[d_y/r^2,-d_x/r^2,-1]$. The residual uses the nonlinear observation itself. Tests compare analytic columns to centered differences.
 
-The UKF factors $P=LL^T$ and uses the mean plus symmetric offsets $\pm\sqrt{n+1}L_i$. For α = 1, κ = 1, β = 2 the central mean weight is $1/(n+1)$ and each side weight is $1/[2(n+1)]$. Add two to the central covariance weight. Propagate each point, average wrapped deviations about the central point, and accumulate weighted outer products. Solve $SK^T=P_{xz}^T$ and update covariance with $P^-=P_{prior}$ followed by $P^+=P^--KSK^T$. The displayed UKF Jacobians are reference derivatives.
+The UKF factors $P=LL^T$ and uses the mean plus symmetric offsets $\pm\sqrt{n+1}L_i$. For α = 1, κ = 1, β = 2 the central mean weight is $1/(n+1)$ and each side weight is $1/[2(n+1)]$. Add two to the central covariance weight. Propagate each point, average wrapped deviations about the central point, and accumulate weighted outer products. Solve $SK^T=P_{xz}^T$ and update covariance with $P^-=P_{prior}$ followed by $P^+=P^--KSK^T$. Affine wheel, GPS and gyro observations use exact linear moments. The nonlinear beacon update uses sigma points. The displayed UKF Jacobians are reference derivatives.
 
-Every posterior is symmetrized and checked by Cholesky. A failed pivot triggers increasing diagonal jitter. The positional covariance eigenvectors give ellipse directions. Its 95% Gaussian semi-axes are $\sqrt{5.991\lambda_i}$. Small ellipses can still be wrong under bias or underestimated noise.
+Every posterior is symmetrized and checked by Cholesky. A failed pivot triggers a diagonal shift based on the smallest eigenvalue. The positional covariance eigenvectors give ellipse directions. Its 95% Gaussian semi-axes are $\sqrt{5.991\lambda_i}$. Small ellipses can still be wrong under bias or underestimated noise.
 
 ## Reproducible results
 
@@ -80,10 +116,9 @@ The table reports time-sampled errors, current positional standard deviation nor
 
 | Module | Responsibility |
 |---|---|
-| math.js | Dense matrices, SPD solves, angle handling and symmetric 2D eigenanalysis |
-| filters.js | KF, EKF, UKF, derivatives and measurement updates |
-| sensors.js | Seeded streams, packet timing, visibility and outages |
-| simulation.js | Truth, controller, odometry, event queue, presets and scoring |
+| filters.py | KF, EKF, UKF, derivatives and measurement updates |
+| sensors.py | Seeded streams, packet timing, visibility and outages |
+| engine.py | Truth, controller, odometry, event queue, presets and scoring |
 | view.js | Cartesian rendering, history and uncertainty plots |
 | app.js | Input, live inspection, benchmark and CSV export |
 
