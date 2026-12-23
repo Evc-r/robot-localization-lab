@@ -1,52 +1,30 @@
 # Robot Localization Lab
 
-A browser laboratory for differential-drive localization, sensor fusion and uncertainty. Compare a held GPS fix, encoder odometry, a linear Kalman filter, an EKF and a UKF on the same seeded observations.
+A native Python laboratory for differential-drive localization, sensor fusion and uncertainty. Compare a held GPS fix, encoder odometry, a linear Kalman filter, an EKF and a UKF on the same seeded observations.
 
 ## Run locally
 
-Use Python 3.11 or newer. From this repository, create an isolated environment.
+Use Python 3.11–3.14 in this repository. The interface runs locally with PySide6 and PyQtGraph.
 
-~~~sh
+```powershell
 python -m venv .venv
-~~~
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe main.py
+```
 
-Activate it with `.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. Then run
+On macOS or Linux use `.venv/bin/python` in place of `.venv\Scripts\python.exe`. Run `python -m pytest -q` and `python benchmark.py` in the activated environment for regression tests and numerical trials.
 
-~~~sh
-python -m pip install -r requirements.txt
-python -m uvicorn server:app --host 127.0.0.1 --port 8763 --ws-max-size 67108864
-~~~
+![Desktop application](desktop.png)
 
-Open [the simulator](http://127.0.0.1:8763/) in a modern browser. FastAPI serves the interface and the WebSocket endpoint together. Leave the server running. Opening the HTML file directly will bypass the backend. Stop with Ctrl+C. This is a local development application without user authentication. Keep it bound to loopback.
+## Working with the lab
+
+Select a seeded experiment. Use Manual and WASD or arrow keys while running, click to add waypoints, or drag landmarks. Step advances through a tick. Predict / update once isolates one event. Compare replays 30 seconds with current parameters and a shared sensor sequence. The trajectory CSV follows the selected run. Changing settings returns to live results.
+
+The left panel scrolls. Drag the pane dividers to expand the matrices or results. Export CSV writes the results table. The comparison plot uses orange, violet, blue, teal and navy in method order.
 
 ## Architecture
 
-Each connection owns a robot, independent seeded sensors, three filters and a queue of measurement events. Python returns only new trajectory records alongside the current diagnostics. The browser retains history for plotting and CSV export. NumPy handles dense matrix arithmetic. SciPy solves factored positive-definite systems. Each filter implements its own prediction and correction.
-
-`server.py` serves a fixed list of assets and dispatches ordered JSON commands at `/ws`. The existing HTML, CSS and Canvas frontend uses `client.js` for transport, `app.js` for controls and `view.js` for drawing. Benchmark jobs use a separate connection. Reloading starts a fresh session. Default parameters live in `settings.json`.
-
-## Validation
-
-~~~sh
-python -m pytest -q
-python benchmark.py
-~~~
-
-`reference.json` contains numerical outputs recorded from the previous JavaScript implementation. Compare the five state outputs after 200 ticks for every preset. `metrics.json` captures the original 30-second scores excluding machine-dependent runtime. Tests also check covariance symmetry and positive definiteness on each tick. The integration test loads the frontend and exchanges messages through FastAPI’s in-process WebSocket client.
-
-| Timed workload | Original Node 24 | Python 3.14 |
-|---|---:|---:|
-| Ten scenarios × 600 ticks with all three filters | 2,197 ms | 4,620 ms |
-
-Single local runs on Windows, excluding process startup, network and drawing. Python used NumPy 2.5.5 and SciPy 1.18.1. Timings vary with system load and include reporting overhead. They measure total batch runtime, not browser frame rate.
-
-## Using the simulator
-
-- Select a scenario and set the seed. Restart repeats the run. Initial covariance and initial position changes restart estimation. Other noise and tuning changes affect subsequent events.
-- Drive with WASD or arrow keys. Click the grid for a sequence of waypoints. Drag diamonds to move known landmarks or use Add beacon. Obstacles and boundaries block forward motion while retaining rotation.
-- Click **Step event** to pause and execute one prediction or a single queued sensor correction. Filter math shows the selected filter. While predicting, retained measurement details are labelled Last update. An IMU sample supplies acceleration to prediction and angular rate to correction.
-- Use the legend to compare paths. The ellipse belongs to the selected filter. Orange circles are fixes. The green ray projects the most recent beacon reading using the current estimate.
-- Benchmark 30 s starts a separate seeded run with the current settings, landmarks and path. Manual mode holds the currently pressed keys. Interactive outages already triggered in the live run are not replayed. Choose GPS blackout for a repeatable outage. Click Live results to return to live metrics. Both CSV buttons use the displayed comparison run. Trajectory export includes truth, each method's coordinates and position errors. Metrics CSV summarizes performance.
+`main.py` connects native input and rendering to the in-process `engine.Session`. The Qt timer advances the simulation. `desktop.py` supplies widgets, plotting and a background comparison worker. Each comparison uses independent simulation state. `settings.json` stores defaults. The tests include numerical fixtures and offscreen Qt interactions.
 
 ## Process and observation models
 
@@ -112,14 +90,6 @@ The blackout disables beacons and drops GPS from approximately 8 to 18 seconds. 
 
 The table reports time-sampled errors, current positional standard deviation norm and accumulated estimator runtime excluding rendering. GPS has no filter runtime. Missing metrics are blank. NEES is the full state error quadratic form solved against P. NIS uses the innovation and S before gating. Consistent expectations are the corresponding dimensions. Mixed measurement dimensions, temporal correlations and a single seed preclude a formal consistency conclusion.
 
-## Architecture and limits
-
-| Module | Responsibility |
-|---|---|
-| filters.py | KF, EKF, UKF, derivatives and measurement updates |
-| sensors.py | Seeded streams, packet timing, visibility and outages |
-| engine.py | Truth, controller, odometry, event queue, presets and scoring |
-| view.js | Cartesian rendering, history and uncertainty plots |
-| app.js | Input, live inspection, benchmark and CSV export |
+## Limits
 
 This is a kinematic simulation with instantaneous wheel commands. Slip is modeled as disagreement between wheel readings and chassis motion. The autonomous reference controller uses truth to keep inputs comparable. It does not plan around obstacles. Acceleration is a held noisy input with approximate process covariance. Long outages, high curvature, landmark ambiguity near zero range and poor noise choices can break the Gaussian approximation. Landmarks are identified and surveyed. Manual actions and changes to parameters are not recorded for replay. Trajectory history is kept in memory until reset.

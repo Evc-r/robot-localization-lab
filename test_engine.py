@@ -98,28 +98,6 @@ def test_events():
     assert route("Circle", 1)[0] == [0, 3.6]
 
 
-def exercise(ws):
-    for action in ["reset", "advance", "advance", "tick"]:
-        ws.send_json({"action": action, "o": o})
-        r = ws.receive_json()
-        assert "metrics" in r
-    assert len(r["history"]) == 0
-    ws.send_json({"action": "tick", "o": o, "steps": 3})
-    assert len(ws.receive_json()["history"]) == 3
-
-
-def test_channel():
-    from fastapi.testclient import TestClient
-    from server import app
-
-    with TestClient(app) as client:
-        assert client.get("/").status_code == 200
-        assert "const config=" in client.get("/client.js").text
-        assert client.get("/server.py").status_code == 404
-        with client.websocket_connect("/ws") as ws:
-            exercise(ws)
-
-
 @pytest.mark.parametrize("i", range(10))
 def test_benchmark(i):
     from engine import Session
